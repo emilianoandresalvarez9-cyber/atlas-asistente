@@ -86,7 +86,7 @@ Después de que responde, te sigue escuchando unos segundos para que sigas la co
 - `VOZ`: voz de Edge, por ejemplo `es-AR-TomasNeural`, `es-AR-ElenaNeural`, `es-MX-JorgeNeural`, `es-ES-AlvaroNeural`.
 - `AVISO_MANANA`, `AVISO_TARDE`, `AVISO_NOCHE`: horarios (HH:MM, vacío para desactivar).
 - `VOZ_PC=0` o `iniciar.bat --sin-voz`: sin micrófono, solo consola y Telegram.
-- `GEMINI_MODEL`: modelo de Gemini a usar.
+- `GEMINI_MODEL`: modelo de Gemini. Dejalo vacío y Atlas elige solo el mejor disponible (Google retira modelos viejos cada tanto).
 
 ## Estructura
 ```

@@ -1,5 +1,6 @@
 """Cerebro: conversación con Gemini con uso automático de herramientas."""
 import logging
+import re
 import threading
 
 from google import genai
@@ -38,6 +39,8 @@ class Cerebro:
         if not config.GEMINI_API_KEY:
             raise SystemExit("Falta GEMINI_API_KEY en el archivo .env (ver README, paso 3).")
         self.cliente = genai.Client(api_key=config.GEMINI_API_KEY)
+        self.modelo = elegir_modelo(self.cliente, config.GEMINI_MODEL)
+        log.info("Modelo de Gemini: %s", self.modelo)
         self._chats: dict[str, object] = {}
         self._turnos: dict[str, int] = {}
         self._lock = threading.Lock()
@@ -58,7 +61,7 @@ class Cerebro:
             self._chats.clear()  # las instrucciones incluyen el perfil: se reconstruyen
             estado.perfil_cambiado = False
         if canal not in self._chats or self._turnos.get(canal, 0) >= MAX_TURNOS:
-            self._chats[canal] = self.cliente.chats.create(model=config.GEMINI_MODEL, config=self._config(canal))
+            self._chats[canal] = self.cliente.chats.create(model=self.modelo, config=self._config(canal))
             self._turnos[canal] = 0
         return self._chats[canal]
 
@@ -98,7 +101,7 @@ class Cerebro:
     def transcribir(self, audio: bytes, mime: str = "audio/wav") -> str:
         """Transcribe un audio en español, palabra por palabra."""
         r = self.cliente.models.generate_content(
-            model=config.GEMINI_MODEL,
+            model=self.modelo,
             contents=["Transcribí este audio en español, textual, sin comentarios ni comillas. "
                       "Si no hay voz entendible, respondé exactamente: (vacío)",
                       types.Part.from_bytes(data=audio, mime_type=mime)])
@@ -108,10 +111,50 @@ class Cerebro:
     def generar(self, instruccion: str, herramientas_on: bool = True) -> str:
         """Un pedido aislado (por ejemplo, el aviso de la mañana)."""
         r = self.cliente.models.generate_content(
-            model=config.GEMINI_MODEL,
+            model=self.modelo,
             contents=f"{contexto()} {instruccion}",
             config=self._config("telegram", herramientas_on))
         return (r.text or "").strip()
+
+
+PREFERIDOS = ("gemini-flash-latest",)
+EXCLUIR = ("lite", "image", "tts", "live", "audio", "embedding", "thinking", "learnlm", "robotics", "computer")
+
+
+def elegir_modelo(cliente, preferido: str = "") -> str:
+    """Elige un modelo de Gemini que exista para esta clave.
+
+    Google retira modelos cada tanto (por ejemplo gemini-2.5-flash): si el configurado ya no está,
+    se usa el alias "gemini-flash-latest" o el Flash estable más nuevo disponible.
+    """
+    try:
+        nombres = []
+        for m in cliente.models.list():
+            acciones = getattr(m, "supported_actions", None) or []
+            if acciones and "generateContent" not in acciones:
+                continue
+            nombres.append((m.name or "").removeprefix("models/"))
+    except Exception:
+        log.warning("No pude listar los modelos de Gemini", exc_info=True)
+        return preferido or PREFERIDOS[0]
+    if preferido and preferido in nombres:
+        return preferido
+    if preferido:
+        log.warning("El modelo '%s' no está disponible; elijo otro automáticamente.", preferido)
+    for p in PREFERIDOS:
+        if p in nombres:
+            return p
+
+    def version(n: str) -> float:
+        m = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
+        return float(m.group(1)) if m else 0.0
+
+    flash = [n for n in nombres if "flash" in n and not any(x in n for x in EXCLUIR)]
+    estables = [n for n in flash if "preview" not in n and "exp" not in n]
+    for grupo in (estables, flash):
+        if grupo:
+            return sorted(grupo, key=lambda n: (version(n), -len(n)), reverse=True)[0]
+    return nombres[0] if nombres else (preferido or PREFERIDOS[0])
 
 
 def _error_legible(e: Exception) -> str:
@@ -120,6 +163,8 @@ def _error_legible(e: Exception) -> str:
         return "la clave de Gemini no es válida. Revisá GEMINI_API_KEY en el archivo .env."
     if "RESOURCE_EXHAUSTED" in t or "429" in t:
         return "llegamos al límite de uso de Gemini. Probá en un rato."
+    if "404" in t and "models/" in t:
+        return "el modelo de Gemini no existe. Dejá GEMINI_MODEL vacío en .env para elegirlo solo."
     if "getaddrinfo" in t or "ConnectError" in t or "timed out" in t.lower():
         return "no hay conexión a internet."
     return t[:200]

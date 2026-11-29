@@ -22,7 +22,9 @@ class ClienteFalso:
         self.mensajes, self.creados = [], 0
         self.transcripcion = transcripcion
         self.chats = SimpleNamespace(create=self._crear)
-        self.models = SimpleNamespace(generate_content=lambda **kw: SimpleNamespace(text=self.transcripcion))
+        self.models = SimpleNamespace(generate_content=lambda **kw: SimpleNamespace(text=self.transcripcion),
+                                      list=lambda: [SimpleNamespace(name="models/gemini-flash-latest",
+                                                                    supported_actions=["generateContent"])])
 
     def _crear(self, model, config):
         self.creados += 1
@@ -30,9 +32,40 @@ class ClienteFalso:
 
 
 def cerebro_falso(**kw):
-    c = cb.Cerebro()
+    c = cb.Cerebro.__new__(cb.Cerebro)
     c.cliente = ClienteFalso(**kw)
+    c.modelo = "gemini-flash-latest"
+    c._chats, c._turnos, c._lock = {}, {}, __import__("threading").Lock()
     return c
+
+
+def _modelos(*nombres, falla=False):
+    def listar():
+        if falla:
+            raise RuntimeError("sin red")
+        return [SimpleNamespace(name=f"models/{n}", supported_actions=["generateContent"]) for n in nombres]
+    return SimpleNamespace(models=SimpleNamespace(list=listar))
+
+
+def test_elegir_modelo():
+    # el configurado existe
+    assert cb.elegir_modelo(_modelos("gemini-2.5-flash", "gemini-3-flash"), "gemini-2.5-flash") == "gemini-2.5-flash"
+    # el configurado fue retirado: usa el alias
+    assert cb.elegir_modelo(_modelos("gemini-flash-latest", "gemini-3-flash"), "gemini-2.5-flash") == "gemini-flash-latest"
+    # sin alias: el Flash estable más nuevo, sin lite/tts/preview
+    nombres = ("gemini-3.5-flash-lite", "gemini-3-flash", "gemini-3.5-flash-preview-09", "gemini-3.5-flash-tts",
+               "gemini-2.5-flash", "gemini-3-pro")
+    assert cb.elegir_modelo(_modelos(*nombres), "") == "gemini-3-flash"
+    # solo hay preview
+    assert cb.elegir_modelo(_modelos("gemini-4-flash-preview"), "") == "gemini-4-flash-preview"
+    # no se puede listar: usa lo configurado o el alias
+    assert cb.elegir_modelo(_modelos(falla=True), "x") == "x"
+    assert cb.elegir_modelo(_modelos(falla=True), "") == "gemini-flash-latest"
+
+
+def test_error_modelo_inexistente():
+    e = RuntimeError("404 NOT_FOUND. models/gemini-2.5-flash is not found for API version v1")
+    assert "GEMINI_MODEL" in cb._error_legible(e)
 
 
 def test_contexto_avisa_pendientes():

@@ -13,7 +13,7 @@ def _get(nombre: str, defecto: str = "") -> str:
 
 
 GEMINI_API_KEY = _get("GEMINI_API_KEY")
-GEMINI_MODEL = _get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = _get("GEMINI_MODEL")  # vacío = se elige solo el mejor disponible
 NOMBRE = _get("ASISTENTE_NOMBRE", "Atlas")
 TRATAMIENTO = _get("TRATAMIENTO", "señor")
 VOZ = _get("VOZ", "es-AR-TomasNeural")
