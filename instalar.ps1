@@ -93,7 +93,11 @@ if (-not (Get-ChildItem modelos -Directory -Filter "vosk-model-*" -ErrorAction S
 if (-not (Test-Path ".env")) {
     Copy-Item ".env.example" ".env"
     Write-Host "Cree el archivo .env. Completa tu GEMINI_API_KEY (y Telegram si queres) y guardalo." -ForegroundColor Yellow
-    if (-not $env:CI) { Start-Process notepad ".env" -Wait }
+    if (-not $env:CI) {
+        # El Bloc de notas de Windows 11 (con pestanas) no avisa cuando se cierra: se pregunta con Enter.
+        Start-Process notepad ".env"
+        Read-Host "Cuando hayas pegado la clave y guardado (Ctrl+S), volve aca y apreta Enter"
+    }
 }
 
 # 5. Prueba rapida
