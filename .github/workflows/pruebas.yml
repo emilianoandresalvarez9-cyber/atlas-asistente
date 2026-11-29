@@ -33,3 +33,15 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errores) | Out-Null
             if ($errores) { $errores; exit 1 }
           }
+
+  instalador-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Correr instalar.ps1 como lo haría el usuario
+        shell: powershell
+        run: |
+          .\instalar.ps1
+          if (-not (Test-Path ".venv\Scripts\python.exe")) { throw "No se creó el entorno" }
+          if (-not (Get-ChildItem modelos -Directory -Filter "vosk-model-*")) { throw "Falta el modelo de voz" }
+          .\.venv\Scripts\python.exe -c "import atlas.herramientas, atlas.voz, atlas.telegram_bot, vosk, sounddevice, edge_tts; print('imports ok')"
