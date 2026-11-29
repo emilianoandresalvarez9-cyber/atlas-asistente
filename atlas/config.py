@@ -29,8 +29,8 @@ AVISO_NOCHE = _get("AVISO_NOCHE", "21:30")
 VOZ_PC = _get("VOZ_PC", "1") == "1"
 PALABRA_ACTIVACION = _get("PALABRA_ACTIVACION", NOMBRE).lower()
 
-DATA = RAIZ / "data"
-DATA.mkdir(exist_ok=True)
+DATA = Path(os.getenv("ATLAS_DATA") or RAIZ / "data")
+DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "atlas.db"
 MODELOS = RAIZ / "modelos"
 GOOGLE_CREDENTIALS = RAIZ / "credentials.json"

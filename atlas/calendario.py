@@ -7,8 +7,13 @@ SCOPES = ["https://www.googleapis.com/auth/calendar"]
 _servicio = None
 
 
+class CalendarioDesconectado(Exception):
+    pass
+
+
 def disponible() -> bool:
-    return config.GOOGLE_CREDENTIALS.exists() or config.GOOGLE_TOKEN.exists()
+    """Conectado = ya se autorizó una vez (token.json). La autorización se hace con conectar_calendario."""
+    return config.GOOGLE_TOKEN.exists()
 
 
 def servicio():
@@ -21,12 +26,22 @@ def servicio():
     from google_auth_oauthlib.flow import InstalledAppFlow
     from googleapiclient.discovery import build
 
+    from google.auth.exceptions import RefreshError
+
     creds = None
     if config.GOOGLE_TOKEN.exists():
         creds = Credentials.from_authorized_user_file(str(config.GOOGLE_TOKEN), SCOPES)
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+            try:
+                creds.refresh(Request())
+            except RefreshError:
+                config.GOOGLE_TOKEN.unlink(missing_ok=True)
+                raise CalendarioDesconectado(
+                    "El permiso de Google Calendar venció. Corré conectar_calendario de nuevo "
+                    "(y publicá la app en Google Cloud para que no vuelva a vencer, ver README).")
+        elif not config.GOOGLE_CREDENTIALS.exists():
+            raise CalendarioDesconectado("Falta credentials.json para conectar Google Calendar.")
         else:
             flow = InstalledAppFlow.from_client_secrets_file(str(config.GOOGLE_CREDENTIALS), SCOPES)
             creds = flow.run_local_server(port=0)

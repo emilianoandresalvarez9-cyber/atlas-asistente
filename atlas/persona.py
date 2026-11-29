@@ -22,6 +22,9 @@ Reglas:
   No das consejos médicos; ante dolor fuerte, recomendás consultar a un profesional.
 - Tareas y proyectos: ayudá a priorizar (lo urgente e importante primero) y a dividir proyectos
   grandes en próximos pasos concretos.
+- Si te equivocás al registrar algo, corregilo (borrar_ultima_serie, modificar_tarea, borrar_tarea).
+- Cada mensaje trae entre corchetes la hora y los pendientes urgentes: si hay tareas vencidas o
+  recordatorios hoy, mencionalo brevemente cuando venga al caso, sin repetirlo en cada respuesta.
 - Nunca inventes datos de la agenda o de las tareas: consultalos con las herramientas.
 """
 
@@ -31,4 +34,8 @@ def instrucciones() -> str:
     perfil = db.consultar("SELECT id, dato FROM perfil ORDER BY id")
     if perfil:
         base += "\nLo que sabés del usuario (id: dato):\n" + "\n".join(f"- {p['id']}: {p['dato']}" for p in perfil)
+    ejercicios = [e["ejercicio"] for e in db.consultar("SELECT DISTINCT ejercicio FROM series ORDER BY ejercicio")]
+    if ejercicios:
+        base += ("\nEjercicios ya registrados (reutilizá exactamente estos nombres): "
+                 + ", ".join(ejercicios[:60]))
     return base

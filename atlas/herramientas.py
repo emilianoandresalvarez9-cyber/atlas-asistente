@@ -8,14 +8,32 @@ from . import calendario, config, db
 from .estado import estado
 
 
+PRIORIDADES = ("alta", "media", "baja")
+REPETICIONES = ("no", "diario", "semanal", "laborables")
+
+
 def _fecha(texto: str) -> datetime:
-    texto = texto.strip().replace("T", " ")
-    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+    """Convierte 'AAAA-MM-DD HH:MM' (o ISO con segundos/zona) a fecha local."""
+    limpio = texto.strip().replace("T", " ")
+    for fmt, largo in (("%Y-%m-%d %H:%M", 16), ("%Y-%m-%d", 10)):
         try:
-            return datetime.strptime(texto[:19] if "%S" in fmt else texto[:16], fmt).replace(tzinfo=config.TZ)
+            return datetime.strptime(limpio[:largo], fmt).replace(tzinfo=config.TZ)
         except ValueError:
             continue
-    raise ValueError(f"Fecha inválida: {texto}. Usá AAAA-MM-DD HH:MM")
+    raise ValueError(f"Fecha inválida: '{texto}'. Usá AAAA-MM-DD HH:MM")
+
+
+def _normalizar_fecha(texto: str) -> str | None:
+    """Valida una fecha opcional y la devuelve normalizada (o None si está vacía)."""
+    if not texto or not texto.strip():
+        return None
+    limpio = texto.strip().replace("T", " ")
+    f = _fecha(limpio)
+    return f.strftime("%Y-%m-%d %H:%M") if len(limpio) > 10 else f.strftime("%Y-%m-%d")
+
+
+def _ejercicio(nombre: str) -> str:
+    return " ".join(nombre.lower().split())
 
 
 def _proyecto_id(nombre: str) -> int | None:
@@ -38,10 +56,12 @@ def crear_tarea(titulo: str, proyecto: str = "", fecha_limite: str = "", priorid
         fecha_limite: Fecha límite 'AAAA-MM-DD' o 'AAAA-MM-DD HH:MM'. Vacío si no tiene.
         prioridad: 'alta', 'media' o 'baja'.
     """
+    prioridad = prioridad.lower().strip() if prioridad.lower().strip() in PRIORIDADES else "media"
+    limite = _normalizar_fecha(fecha_limite)
     tid = db.ejecutar(
         "INSERT INTO tareas (titulo, proyecto_id, fecha_limite, prioridad, creado) VALUES (?,?,?,?,?)",
-        (titulo, _proyecto_id(proyecto), fecha_limite or None, prioridad, db.ahora_iso()))
-    return f"Tarea #{tid} creada."
+        (titulo.strip(), _proyecto_id(proyecto.strip()), limite, prioridad, db.ahora_iso()))
+    return f"Tarea #{tid} creada" + (f" para {limite}." if limite else ".")
 
 
 def listar_tareas(estado_tarea: str = "pendiente", proyecto: str = "") -> list[dict]:
@@ -64,14 +84,61 @@ def listar_tareas(estado_tarea: str = "pendiente", proyecto: str = "") -> list[d
     return db.consultar(sql, tuple(params))
 
 
+def _existe(tabla: str, id_: int) -> bool:
+    return bool(db.consultar(f"SELECT 1 FROM {tabla} WHERE id=?", (int(id_),)))
+
+
 def completar_tarea(tarea_id: int) -> str:
     """Marca una tarea como hecha.
 
     Args:
+        tarea_id: Número de la tarea (consultalo con listar_tareas si no lo sabés).
+    """
+    if not _existe("tareas", tarea_id):
+        return f"No existe la tarea #{tarea_id}."
+    db.ejecutar("UPDATE tareas SET estado='hecha', completado=? WHERE id=?", (db.ahora_iso(), int(tarea_id)))
+    return f"Tarea #{tarea_id} completada."
+
+
+def modificar_tarea(tarea_id: int, titulo: str = "", fecha_limite: str = "", prioridad: str = "",
+                    proyecto: str = "") -> str:
+    """Cambia datos de una tarea existente. Solo se modifican los campos que no estén vacíos.
+
+    Args:
+        tarea_id: Número de la tarea.
+        titulo: Nuevo título.
+        fecha_limite: Nueva fecha límite 'AAAA-MM-DD' o 'AAAA-MM-DD HH:MM'.
+        prioridad: 'alta', 'media' o 'baja'.
+        proyecto: Nuevo proyecto.
+    """
+    if not _existe("tareas", tarea_id):
+        return f"No existe la tarea #{tarea_id}."
+    cambios: dict = {}
+    if titulo.strip():
+        cambios["titulo"] = titulo.strip()
+    if fecha_limite.strip():
+        cambios["fecha_limite"] = _normalizar_fecha(fecha_limite)
+    if prioridad.lower().strip() in PRIORIDADES:
+        cambios["prioridad"] = prioridad.lower().strip()
+    if proyecto.strip():
+        cambios["proyecto_id"] = _proyecto_id(proyecto.strip())
+    if not cambios:
+        return "No indicaste ningún cambio."
+    columnas = ", ".join(f"{k}=?" for k in cambios)
+    db.ejecutar(f"UPDATE tareas SET {columnas} WHERE id=?", (*cambios.values(), int(tarea_id)))
+    return f"Tarea #{tarea_id} actualizada."
+
+
+def borrar_tarea(tarea_id: int) -> str:
+    """Elimina una tarea creada por error.
+
+    Args:
         tarea_id: Número de la tarea.
     """
-    db.ejecutar("UPDATE tareas SET estado='hecha', completado=? WHERE id=?", (db.ahora_iso(), tarea_id))
-    return f"Tarea #{tarea_id} completada."
+    if not _existe("tareas", tarea_id):
+        return f"No existe la tarea #{tarea_id}."
+    db.ejecutar("DELETE FROM tareas WHERE id=?", (int(tarea_id),))
+    return f"Tarea #{tarea_id} eliminada."
 
 
 def crear_proyecto(nombre: str, descripcion: str = "") -> str:
@@ -81,7 +148,7 @@ def crear_proyecto(nombre: str, descripcion: str = "") -> str:
         nombre: Nombre corto del proyecto.
         descripcion: Objetivo o detalles.
     """
-    pid = _proyecto_id(nombre)
+    pid = _proyecto_id(nombre.strip())
     if descripcion:
         db.ejecutar("UPDATE proyectos SET descripcion=? WHERE id=?", (descripcion, pid))
     return f"Proyecto '{nombre}' listo (#{pid})."
@@ -133,7 +200,8 @@ def recordar_dato_personal(dato: str) -> str:
     Args:
         dato: El dato en una frase.
     """
-    db.ejecutar("INSERT INTO perfil (dato, creado) VALUES (?,?)", (dato, db.ahora_iso()))
+    db.ejecutar("INSERT INTO perfil (dato, creado) VALUES (?,?)", (dato.strip(), db.ahora_iso()))
+    estado.perfil_cambiado = True
     return "Anotado en tu perfil."
 
 
@@ -143,7 +211,10 @@ def olvidar_dato_personal(dato_id: int) -> str:
     Args:
         dato_id: Número del dato (aparece en el perfil).
     """
-    db.ejecutar("DELETE FROM perfil WHERE id=?", (dato_id,))
+    if not _existe("perfil", dato_id):
+        return f"No existe el dato #{dato_id}."
+    db.ejecutar("DELETE FROM perfil WHERE id=?", (int(dato_id),))
+    estado.perfil_cambiado = True
     return "Dato borrado."
 
 
@@ -157,7 +228,23 @@ def crear_recordatorio(texto: str, cuando: str, repetir: str = "no") -> str:
         cuando: Fecha y hora 'AAAA-MM-DD HH:MM' (hora local).
         repetir: 'no', 'diario', 'semanal' o 'laborables' (lunes a viernes).
     """
+    repetir = repetir.lower().strip()
+    if repetir not in REPETICIONES:
+        return f"Repetición inválida '{repetir}'. Usá: {', '.join(REPETICIONES)}."
     momento = _fecha(cuando)
+    if len(cuando.strip()) <= 10:
+        momento = momento.replace(hour=9)  # solo fecha: a las 9
+    ahora = db.ahora()
+    if repetir == "laborables":
+        while momento.weekday() >= 5:
+            momento += timedelta(days=1)
+    if momento <= ahora - timedelta(minutes=1):
+        if repetir == "no":
+            return (f"Esa hora ({momento.strftime('%d/%m %H:%M')}) ya pasó. "
+                    "Pedile al usuario que confirme la fecha correcta.")
+        from .avisos import proxima_fecha
+        momento = datetime.strptime(proxima_fecha(momento.strftime("%Y-%m-%d %H:%M"), repetir),
+                                    "%Y-%m-%d %H:%M").replace(tzinfo=config.TZ)
     rid = db.ejecutar("INSERT INTO recordatorios (texto, cuando, repetir, creado) VALUES (?,?,?,?)",
                       (texto, momento.strftime("%Y-%m-%d %H:%M"), repetir, db.ahora_iso()))
     return f"Recordatorio #{rid} para {momento.strftime('%d/%m %H:%M')}."
@@ -174,7 +261,9 @@ def cancelar_recordatorio(recordatorio_id: int) -> str:
     Args:
         recordatorio_id: Número del recordatorio.
     """
-    db.ejecutar("UPDATE recordatorios SET activo=0 WHERE id=?", (recordatorio_id,))
+    if not _existe("recordatorios", recordatorio_id):
+        return f"No existe el recordatorio #{recordatorio_id}."
+    db.ejecutar("UPDATE recordatorios SET activo=0 WHERE id=?", (int(recordatorio_id),))
     return f"Recordatorio #{recordatorio_id} cancelado."
 
 
@@ -198,15 +287,42 @@ def registrar_series(ejercicio: str, peso_kg: float, repeticiones: int, cantidad
         cantidad_series: Cuántas series iguales hizo.
         rpe: Esfuerzo percibido 1-10 (0 si no lo dijo).
     """
+    nombre = _ejercicio(ejercicio)
+    peso_kg, repeticiones, cantidad_series = float(peso_kg), int(repeticiones), max(1, int(cantidad_series))
+    if peso_kg < 0 or repeticiones <= 0 or cantidad_series > 20 or repeticiones > 100:
+        return "Datos de la serie fuera de rango; confirmá peso, repeticiones y series."
     eid = _entrenamiento_de_hoy()
-    for _ in range(max(1, cantidad_series)):
+    previo = db.consultar("SELECT max(peso_kg*(1+repeticiones/30.0)) AS m FROM series WHERE ejercicio=?",
+                          (nombre,))[0]["m"] or 0
+    for _ in range(cantidad_series):
         db.ejecutar("INSERT INTO series (entrenamiento_id, ejercicio, peso_kg, repeticiones, rpe, creado) VALUES (?,?,?,?,?,?)",
-                    (eid, ejercicio.lower().strip(), peso_kg, repeticiones, rpe or None, db.ahora_iso()))
+                    (eid, nombre, peso_kg, repeticiones, rpe or None, db.ahora_iso()))
     e1rm = round(peso_kg * (1 + repeticiones / 30), 1) if peso_kg else 0
-    previo = db.consultar("SELECT max(peso_kg*(1+repeticiones/30.0)) AS m FROM series WHERE ejercicio=? AND entrenamiento_id<>?",
-                          (ejercicio.lower().strip(), eid))[0]["m"] or 0
-    extra = " ¡Nuevo récord estimado!" if e1rm and e1rm > previo > 0 else ""
-    return f"Registradas {cantidad_series}x{repeticiones} de {ejercicio} con {peso_kg} kg (1RM estimado {e1rm} kg).{extra}"
+    extra = " ¡Nuevo récord estimado!" if e1rm and previo and e1rm > previo else ""
+    return (f"Registradas {cantidad_series}x{repeticiones} de {nombre} con {peso_kg:g} kg"
+            f"{f' (1RM estimado {e1rm:g} kg)' if e1rm else ''}.{extra}")
+
+
+def borrar_ultima_serie(ejercicio: str = "") -> str:
+    """Borra la última serie registrada (para corregir un error). Si se indica ejercicio, la última de ese ejercicio.
+
+    Args:
+        ejercicio: Nombre del ejercicio, o vacío para la última serie de cualquier ejercicio.
+    """
+    sql, params = "SELECT id, ejercicio, peso_kg, repeticiones FROM series", ()
+    if ejercicio.strip():
+        sql, params = sql + " WHERE ejercicio=?", (_ejercicio(ejercicio),)
+    filas = db.consultar(sql + " ORDER BY id DESC LIMIT 1", params)
+    if not filas:
+        return "No hay series para borrar."
+    f = filas[0]
+    db.ejecutar("DELETE FROM series WHERE id=?", (f["id"],))
+    return f"Borré la serie de {f['ejercicio']}: {f['peso_kg']:g} kg x {f['repeticiones']}."
+
+
+def listar_ejercicios() -> list[str]:
+    """Lista los nombres de ejercicios ya registrados, para reutilizar exactamente el mismo nombre."""
+    return [f["ejercicio"] for f in db.consultar("SELECT DISTINCT ejercicio FROM series ORDER BY ejercicio")]
 
 
 def historial_ejercicio(ejercicio: str, sesiones: int = 5) -> list[dict]:
@@ -221,7 +337,7 @@ def historial_ejercicio(ejercicio: str, sesiones: int = 5) -> list[dict]:
         "round(max(s.peso_kg*(1+s.repeticiones/30.0)),1) AS e1rm "
         "FROM series s JOIN entrenamientos e ON e.id=s.entrenamiento_id "
         "WHERE s.ejercicio LIKE ? GROUP BY e.fecha ORDER BY e.fecha DESC LIMIT ?",
-        (f"%{ejercicio.lower().strip()}%", sesiones))
+        (f"%{_ejercicio(ejercicio)}%", int(sesiones)))
 
 
 def records_personales() -> list[dict]:
@@ -253,7 +369,7 @@ def guardar_rutina(nombre: str, detalle: str) -> str:
     """
     db.ejecutar("INSERT INTO rutinas (nombre, detalle, actualizado) VALUES (?,?,?) "
                 "ON CONFLICT(nombre) DO UPDATE SET detalle=excluded.detalle, actualizado=excluded.actualizado",
-                (nombre.lower(), detalle, db.ahora_iso()))
+                (_ejercicio(nombre), detalle, db.ahora_iso()))
     return f"Rutina '{nombre}' guardada."
 
 
@@ -272,8 +388,11 @@ def ver_agenda(dias: int = 1, desde: str = "") -> list[dict] | str:
         desde: Fecha inicial 'AAAA-MM-DD' (vacío = ahora).
     """
     if not calendario.disponible():
-        return "Google Calendar no está conectado todavía."
-    return calendario.eventos(dias, _fecha(desde) if desde else None)
+        return "Google Calendar no está conectado todavía (ver README, paso 5)."
+    try:
+        return calendario.eventos(max(1, min(int(dias), 60)), _fecha(desde) if desde else None)
+    except calendario.CalendarioDesconectado as e:
+        return str(e)
 
 
 def crear_evento(titulo: str, inicio: str, duracion_min: int = 60, descripcion: str = "") -> str:
@@ -286,9 +405,13 @@ def crear_evento(titulo: str, inicio: str, duracion_min: int = 60, descripcion: 
         descripcion: Detalles opcionales.
     """
     if not calendario.disponible():
-        return "Google Calendar no está conectado todavía."
-    calendario.crear(titulo, _fecha(inicio), duracion_min, descripcion)
-    return f"Evento '{titulo}' creado."
+        return "Google Calendar no está conectado todavía (ver README, paso 5)."
+    try:
+        momento = _fecha(inicio)
+        calendario.crear(titulo, momento, int(duracion_min) or 60, descripcion)
+    except calendario.CalendarioDesconectado as e:
+        return str(e)
+    return f"Evento '{titulo}' creado para el {momento.strftime('%d/%m a las %H:%M')}."
 
 
 # ---------- Modo escucha (PC) ----------
@@ -300,17 +423,20 @@ def activar_modo_escucha(tema: str = "") -> str:
     Args:
         tema: Tema o título del dictado.
     """
-    if not config.VOZ_PC:
+    if not estado.voz_activa:
         return "El modo escucha solo funciona con la voz de la PC activada."
+    if estado.canal_actual != "voz":
+        return ("El modo escucha usa el micrófono de la PC. Desde el celular, mandá notas de voz "
+                "y las anoto como notas.")
     estado.modo_escucha = True
     estado.tema_escucha = tema
     return "Modo escucha activado."
 
 
 TODAS = [
-    crear_tarea, listar_tareas, completar_tarea, crear_proyecto, listar_proyectos,
+    crear_tarea, listar_tareas, completar_tarea, modificar_tarea, borrar_tarea, crear_proyecto, listar_proyectos,
     guardar_nota, buscar_notas, recordar_dato_personal, olvidar_dato_personal,
     crear_recordatorio, listar_recordatorios, cancelar_recordatorio,
-    registrar_series, historial_ejercicio, records_personales, resumen_entrenamientos,
+    registrar_series, borrar_ultima_serie, listar_ejercicios, historial_ejercicio, records_personales, resumen_entrenamientos,
     guardar_rutina, ver_rutinas, ver_agenda, crear_evento, activar_modo_escucha,
 ]
