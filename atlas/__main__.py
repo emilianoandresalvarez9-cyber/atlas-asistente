@@ -1,18 +1,43 @@
-"""Arranque: python -m atlas"""
+"""Arranque: python -m atlas  (opciones: --sin-voz)"""
 import logging
+import socket
 import sys
 import threading
 
 from . import config
 
+PUERTO_UNICO = 47821  # evita que queden dos Atlas abiertos (se duplicarían recordatorios y Telegram)
+
+
+def _instancia_unica() -> socket.socket | None:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", PUERTO_UNICO))
+    except OSError:
+        return None
+    s.listen(1)
+    return s
+
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S",
+                        handlers=[logging.FileHandler(config.DATA / "atlas.log", encoding="utf-8"),
+                                  logging.StreamHandler()])
+    for ruidoso in ("httpx", "telegram", "apscheduler", "google_genai", "googleapiclient"):
+        logging.getLogger(ruidoso).setLevel(logging.WARNING)
+
+    candado = _instancia_unica()
+    if not candado:
+        print(f"{config.NOMBRE} ya está abierto en esta computadora. Cerrá la otra ventana primero.")
+        return
+
+    if not (config.RAIZ / ".env").exists():
+        print("No encontré el archivo .env. Corré instalar.bat o copiá .env.example como .env.")
+        return
+
+    from . import telegram_bot
     from .avisos import Avisos
     from .cerebro import Cerebro
-    from . import telegram_bot
-
     cerebro = Cerebro()
     voz_activa = config.VOZ_PC and "--sin-voz" not in sys.argv
 
@@ -27,6 +52,8 @@ def main():
 
     if config.TELEGRAM_BOT_TOKEN:
         threading.Thread(target=telegram_bot.ejecutar, args=(cerebro,), daemon=True, name="telegram").start()
+        if not config.TELEGRAM_CHAT_ID:
+            print("ℹ  Mandale /start a tu bot en Telegram para conocer tu TELEGRAM_CHAT_ID.")
     else:
         print("ℹ  Telegram no configurado (TELEGRAM_BOT_TOKEN vacío): solo PC.")
 
@@ -38,10 +65,18 @@ def main():
     try:
         while True:
             texto = input("Vos: ").strip()
+            if texto.lower() in ("salir", "exit", "quit"):
+                break
             if texto:
                 print(f"{config.NOMBRE}: {cerebro.responder(texto, 'consola')}")
-    except (KeyboardInterrupt, EOFError):
-        print(f"\nHasta luego, {config.TRATAMIENTO}.")
+    except EOFError:  # sin consola (por ejemplo, iniciado en segundo plano): sigue funcionando
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
+    except KeyboardInterrupt:
+        pass
+    print(f"\nHasta luego, {config.TRATAMIENTO}.")
 
 
 if __name__ == "__main__":

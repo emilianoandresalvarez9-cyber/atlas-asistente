@@ -38,7 +38,7 @@ Ya podés probar: doble clic en **`iniciar.bat`**, decí "Atlas" y hablale, o es
 3. Reiniciá Atlas, abrí tu bot en Telegram y mandale `/start`. Te responde con tu id.
 4. Pegá ese número en `TELEGRAM_CHAT_ID=` y reiniciá Atlas. Desde ahí solo te responde a vos.
 
-Ahora podés mandarle texto o **notas de voz** desde cualquier lado, y te llegan los recordatorios y avisos con notificación.
+Ahora podés mandarle texto o **notas de voz** desde cualquier lado, y te llegan los recordatorios y avisos con notificación. Atajos: `/hoy` (resumen del día), `/tareas` y `/recordatorios`.
 > El celular funciona mientras la PC esté prendida con Atlas abierto.
 
 ### 5. Google Calendar (opcional)
@@ -50,9 +50,13 @@ Ahora podés mandarle texto o **notas de voz** desde cualquier lado, y te llegan
    ```
    .venv\Scripts\python.exe -m atlas.conectar_calendario
    ```
-   Se abre el navegador, autorizás, y listo (queda guardado en `token.json`).
+   Se abre el navegador, autorizás, y listo (queda guardado en `token.json`). Google va a mostrar "Google no verificó esta app": tocá **Configuración avanzada → Ir a Atlas**, es tu propia app.
+6. Importante: en **Pantalla de consentimiento de OAuth** tocá **Publicar app**. Si queda "En prueba", Google corta el permiso cada 7 días y hay que repetir el paso 5.
 
-### 6. Que arranque solo con Windows (opcional)
+### 6. Revisar que todo esté bien
+En la carpeta de Atlas, abrí una terminal y corré `.venv\Scripts\python.exe -m atlas.diagnostico`. Te dice qué está bien y qué falta (clave, Telegram, micrófono, Calendar). El instalador lo corre solo al final.
+
+### 7. Que arranque solo con Windows (opcional)
 Clic derecho en **`inicio-automatico.ps1` → Ejecutar con PowerShell**.
 
 ---
@@ -71,6 +75,8 @@ Clic derecho en **`inicio-automatico.ps1` → Ejecutar con PowerShell**.
 | "Atlas, anotá que tengo que comprar proteína" | Guarda una nota |
 | "Atlas, modo escucha" … "fin del dictado" | Transcribe y resume todo |
 | "Atlas, agendame el jueves a las 18 dentista" | Crea el evento en Calendar |
+| "Atlas, borrá la última serie, me equivoqué" | Corrige el registro |
+| "Atlas, pasá la tarea 4 a prioridad alta para el viernes" | Modifica la tarea |
 
 Después de que responde, te sigue escuchando unos segundos para que sigas la conversación sin repetir "Atlas".
 
@@ -93,9 +99,18 @@ atlas/
   telegram_bot.py   canal del celular
   calendario.py     Google Calendar
   db.py             memoria local (SQLite)
+  diagnostico.py    revisa la configuración
+tests/              pruebas automáticas
 ```
 
+## Pruebas
+`python -m pytest` corre las pruebas automáticas (también corren en GitHub en Windows y Linux con cada cambio).
+
 ## Problemas comunes
+- **Para ver qué pasó:** el registro completo queda en `data\atlas.log`.
+- **Sin internet:** la voz pasa a la voz integrada de Windows y los avisos diarios llegan como resumen básico.
+- **"Atlas ya está abierto":** hay otra ventana de Atlas (por ejemplo, la del inicio automático). Se permite una sola para no duplicar recordatorios.
 - **No me escucha:** revisá en Windows *Configuración → Privacidad → Micrófono* que las apps de escritorio tengan permiso, y que el micrófono correcto sea el predeterminado.
 - **Se activa solo o no se activa:** probá otra `PALABRA_ACTIVACION` con sonido marcado (ej. "atlas", "orión").
 - **Error de cuota de Gemini:** llegaste al límite gratuito del día; esperá o activá facturación en AI Studio.
+- **El calendario dejó de andar después de una semana:** falta "Publicar app" (paso 5.6). Corré `conectar_calendario` otra vez.

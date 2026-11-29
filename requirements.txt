@@ -15,4 +15,4 @@ sounddevice>=0.4.6
 numpy>=1.26
 vosk>=0.3.45
 edge-tts>=6.1
-pygame>=2.5
+pygame>=2.5; sys_platform != "win32"
