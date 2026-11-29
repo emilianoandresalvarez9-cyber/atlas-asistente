@@ -208,3 +208,11 @@ def test_todas_las_herramientas_se_pueden_declarar_para_gemini():
         assert d.description, f.__name__
         nombres.add(d.name)
     assert len(nombres) == len(h.TODAS)
+
+
+def test_vosk_vocabulario_con_distintas_versiones():
+    from types import SimpleNamespace
+    from atlas.voz import _en_vocabulario
+    assert _en_vocabulario(SimpleNamespace(vosk_model_find_word=lambda w: 5), "atlas")  # vosk 0.3.45
+    assert not _en_vocabulario(SimpleNamespace(find_word=lambda w: -1), "atlas")  # versiones nuevas
+    assert not _en_vocabulario(SimpleNamespace(), "atlas")  # sin método: reconocimiento libre

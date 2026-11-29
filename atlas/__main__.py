@@ -19,11 +19,22 @@ def _instancia_unica() -> socket.socket | None:
     return s
 
 
+class _FormatoCorto(logging.Formatter):
+    def format(self, record):
+        copia = logging.makeLogRecord(record.__dict__)
+        copia.exc_info = copia.exc_text = None
+        return super().format(copia) + ("  (detalle en data\\atlas.log)" if record.exc_info else "")
+
+
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S",
-                        handlers=[logging.FileHandler(config.DATA / "atlas.log", encoding="utf-8"),
-                                  logging.StreamHandler()])
-    for ruidoso in ("httpx", "telegram", "apscheduler", "google_genai", "googleapiclient"):
+    # Archivo: todo el detalle. Pantalla: solo avisos importantes, sin el rastro técnico.
+    archivo = logging.FileHandler(config.DATA / "atlas.log", encoding="utf-8")
+    archivo.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s: %(message)s"))
+    pantalla = logging.StreamHandler()
+    pantalla.setLevel(logging.WARNING)
+    pantalla.setFormatter(_FormatoCorto("%(asctime)s %(message)s", datefmt="%H:%M"))
+    logging.basicConfig(level=logging.INFO, handlers=[archivo, pantalla])
+    for ruidoso in ("httpx", "httpx2", "httpcore", "telegram", "apscheduler", "google_genai", "googleapiclient"):
         logging.getLogger(ruidoso).setLevel(logging.WARNING)
 
     candado = _instancia_unica()

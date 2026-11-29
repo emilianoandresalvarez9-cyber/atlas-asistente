@@ -127,6 +127,18 @@ def _rms(bloque: bytes) -> float:
     return float(np.sqrt(np.mean(a * a))) if a.size else 0.0
 
 
+def _en_vocabulario(modelo, palabra: str) -> bool:
+    """True si Vosk conoce la palabra (el nombre del método cambia según la versión de vosk)."""
+    for metodo in ("vosk_model_find_word", "find_word"):
+        f = getattr(modelo, metodo, None)
+        if f:
+            try:
+                return f(palabra) >= 0
+            except Exception:
+                return False
+    return False
+
+
 class Oido:
     def __init__(self, cerebro):
         self.cerebro = cerebro
@@ -220,7 +232,7 @@ class Oido:
             return
         modelo = Model(str(carpeta))
         palabra = config.PALABRA_ACTIVACION
-        if all(modelo.find_word(w) >= 0 for w in palabra.split()):
+        if all(_en_vocabulario(modelo, w) for w in palabra.split()):
             # Gramática cerrada: más rápido y con menos falsas activaciones.
             gramatica = json.dumps([palabra, "[unk]"], ensure_ascii=False)
             rec = KaldiRecognizer(modelo, TASA, gramatica)

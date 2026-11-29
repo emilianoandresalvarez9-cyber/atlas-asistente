@@ -21,10 +21,11 @@ def revisar() -> bool:
     else:
         try:
             from google import genai
+            from .cerebro import elegir_modelo
             cliente = genai.Client(api_key=config.GEMINI_API_KEY)  # hay que guardarlo: si no, se cierra
-            r = cliente.models.generate_content(
-                model=config.GEMINI_MODEL, contents="Respondé solo: ok")
-            print(OK + f"Gemini responde ({config.GEMINI_MODEL}): {(r.text or '').strip()[:20]}")
+            modelo = elegir_modelo(cliente, config.GEMINI_MODEL)
+            r = cliente.models.generate_content(model=modelo, contents="Respondé solo: ok")
+            print(OK + f"Gemini responde ({modelo}): {(r.text or '').strip()[:20]}")
         except Exception as e:
             from .cerebro import _error_legible
             print(MAL + f"Gemini no responde: {_error_legible(e)}")
