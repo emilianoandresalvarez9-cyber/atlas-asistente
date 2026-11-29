@@ -1,0 +1,18 @@
+# Cerebro
+google-genai>=1.20
+python-dotenv>=1.0
+tzdata>=2024.1
+# Recordatorios y avisos programados
+APScheduler>=3.10,<4
+# Celular (Telegram)
+python-telegram-bot>=21.0,<23
+# Google Calendar
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
+google-auth-httplib2>=0.2
+# Voz en la PC
+sounddevice>=0.4.6
+numpy>=1.26
+vosk>=0.3.45
+edge-tts>=6.1
+pygame>=2.5
